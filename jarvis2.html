@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -6,9 +7,7 @@
 <title>JARVIS 2.0</title>
 
 <style>
-* {
-  box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
 body {
   margin: 0;
@@ -66,10 +65,16 @@ button:active {
   color: #00111c;
 }
 
+button:disabled {
+  opacity: 0.5;
+}
+
 #response {
   color: white;
   margin-top: 20px;
-  max-width: 300px;
+  max-width: 320px;
+  line-height: 1.6;
+  white-space: pre-wrap;
 }
 </style>
 </head>
@@ -84,43 +89,90 @@ button:active {
 <div id="status">SYSTEM READY</div>
 
 <button onclick="testVoice()">TEST JARVIS VOICE</button>
-<button onclick="listen()">TALK TO JARVIS</button>
+<button id="listenButton" onclick="listen()">TALK TO JARVIS</button>
 
 <div id="response">Awaiting your command, Sir.</div>
 
 <script>
-function testVoice() {
-  const status = document.getElementById("status");
+const WORKER_URL =
+"https://jarvis-brain.nirmala196505.workers.dev";
 
+const statusBox = document.getElementById("status");
+const responseBox = document.getElementById("response");
+const listenButton = document.getElementById("listenButton");
+
+function speak(text) {
   if (!("speechSynthesis" in window)) {
-    status.innerText = "VOICE ENGINE NOT AVAILABLE";
+    statusBox.innerText = "VOICE ENGINE NOT AVAILABLE";
     return;
   }
 
   window.speechSynthesis.cancel();
 
-  const message = new SpeechSynthesisUtterance(
-    "Hello Sir. I am Jarvis. All systems are ready."
-  );
-
+  const message = new SpeechSynthesisUtterance(text);
   message.lang = "en-US";
-  message.rate = 0.85;
-  message.pitch = 0.75;
+  message.rate = 0.9;
+  message.pitch = 0.8;
   message.volume = 1;
 
   message.onstart = () => {
-    status.innerText = "JARVIS SPEAKING";
+    statusBox.innerText = "JARVIS SPEAKING";
   };
 
   message.onend = () => {
-    status.innerText = "SYSTEM READY";
+    statusBox.innerText = "SYSTEM READY";
   };
 
-  message.onerror = (event) => {
-    status.innerText = "VOICE ERROR: " + event.error;
+  message.onerror = () => {
+    statusBox.innerText = "VOICE ERROR";
   };
 
   window.speechSynthesis.speak(message);
+}
+
+function testVoice() {
+  speak("Hello Sir. I am Jarvis. All systems are ready.");
+}
+
+async function askJarvis(question) {
+  statusBox.innerText = "THINKING...";
+  responseBox.innerText = "JARVIS is processing your request...";
+
+  listenButton.disabled = true;
+
+  try {
+    const result = await fetch(WORKER_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        message: question
+      })
+    });
+
+    const data = await result.json();
+
+    if (!result.ok) {
+      throw new Error(data.error || "AI request failed.");
+    }
+
+    if (!data.answer) {
+      throw new Error("No answer received from JARVIS.");
+    }
+
+    responseBox.innerText = data.answer;
+    speak(data.answer);
+
+  } catch (error) {
+    responseBox.innerText =
+      "Sorry Sir. I encountered an error: " + error.message;
+
+    statusBox.innerText = "CONNECTION ERROR";
+
+  } finally {
+    listenButton.disabled = false;
+  }
 }
 
 function listen() {
@@ -129,35 +181,49 @@ function listen() {
     window.webkitSpeechRecognition;
 
   if (!Recognition) {
-    document.getElementById("response").innerText =
-      "Speech recognition is not supported here.";
+    responseBox.innerText =
+      "Speech recognition is not supported in this browser.";
+
+    statusBox.innerText = "MIC NOT AVAILABLE";
     return;
   }
 
   const recognition = new Recognition();
+
   recognition.lang = "en-US";
+  recognition.continuous = false;
+  recognition.interimResults = false;
+
+  listenButton.disabled = true;
 
   recognition.onstart = () => {
-    document.getElementById("status").innerText =
-      "LISTENING...";
+    statusBox.innerText = "LISTENING...";
+    responseBox.innerText = "I'm listening, Sir...";
   };
 
   recognition.onresult = (event) => {
     const words = event.results[0][0].transcript;
 
-    document.getElementById("response").innerText =
-      "You said: " + words;
+    responseBox.innerText = "You said: " + words;
 
-    document.getElementById("status").innerText =
-      "COMMAND RECEIVED";
+    askJarvis(words);
   };
 
   recognition.onerror = (event) => {
-    document.getElementById("status").innerText =
-      "MIC ERROR: " + event.error;
+    statusBox.innerText = "MIC ERROR: " + event.error;
+    listenButton.disabled = false;
   };
 
-  recognition.start();
+  recognition.onend = () => {
+    listenButton.disabled = false;
+  };
+
+  try {
+    recognition.start();
+  } catch (error) {
+    statusBox.innerText = "MIC START ERROR";
+    listenButton.disabled = false;
+  }
 }
 </script>
 
